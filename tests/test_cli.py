@@ -256,7 +256,12 @@ def test_both_console_scripts_are_registered() -> None:
     pyproject = Path(__file__).resolve().parents[1] / "pyproject.toml"
     scripts = tomllib.loads(pyproject.read_text(encoding="utf-8"))["project"]["scripts"]
 
-    assert scripts == {"northstar-api": "northstar_api:main", "northstar": "northstar_api.cli:main"}
+    assert scripts == {
+        "northstar-api": "northstar_api:main",
+        "northstar": "northstar_api.cli:main",
+        # EI-7E E1: the dedicated Equity read process, never the Futures application.
+        "northstar-equity-api": "northstar_api.equity:main",
+    }
 
 
 def test_the_fastapi_app_does_not_load_the_cli() -> None:
