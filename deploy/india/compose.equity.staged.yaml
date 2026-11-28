@@ -1,0 +1,71 @@
+# EI-7E D1-A — STAGED AND INACTIVE. Activation is NOT AUTHORIZED.
+#
+# An opt-in overlay of ./compose.yaml for the dedicated private Equity read API
+# (EI-7 Decision Register, section 15: EI7E-D01, D03, D04, D05). Compose never
+# reads this file unless it is named explicitly with a second --file; it is not
+# compose.override.yaml, which Compose would load on its own. The default
+# deployment (`docker compose up -d`, the systemd unit, the Windows wrapper's
+# single --file compose.yaml) therefore starts no Equity service and serves no
+# Equity route.
+#
+# Selecting this file is the one switch, and it does both at once:
+#   - india-equity-api: `northstar-equity-api` on 127.0.0.1:8001 inside the
+#     network namespace of india-web (G-1). No port is published; only
+#     processes in that namespace, i.e. Caddy, can connect.
+#   - india-web: remounts ./Caddyfile.equity.staged (the active Caddyfile plus
+#     the five Equity GET routes) over /etc/caddy/Caddyfile.
+#
+# The Equity database is a separately provisioned, dedicated SQLite file
+# (EI7E-D05: provisioning and recovery are NOT AUTHORIZED yet). Its host
+# directory must be supplied explicitly; there is no default and no Futures
+# fallback, and the directory is mounted read-only. The directory, not the
+# file, is mounted so that SQLite sees a hot rollback journal beside the file
+# and refuses the read instead of reading a half-written database.
+#
+# The future activation procedure is EQUITY-GATEWAY-ACTIVATION.md. Nothing in
+# this file is verified on a running system.
+
+services:
+  india-equity-api:
+    build:
+      context: ../../..
+      dockerfile: northstar-api/deploy/Dockerfile.api
+    # Its own tag: building it never retags the Futures image northstar-api:india.
+    image: northstar-api:india-equity
+    command: ["northstar-equity-api", "--host", "127.0.0.1", "--port", "8001"]
+    network_mode: "service:india-web"
+    environment:
+      NORTHSTAR_EQUITY_SQLITE_PATH: /equity/equity.sqlite3
+    volumes:
+      - type: bind
+        source: ${NORTHSTAR_EQUITY_SQLITE_HOST_DIR:?set NORTHSTAR_EQUITY_SQLITE_HOST_DIR only under a separately authorized Equity activation}
+        target: /equity
+        read_only: true
+        bind:
+          create_host_path: false
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    depends_on:
+      india-web:
+        condition: service_started
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - import urllib.request; urllib.request.urlopen('http://127.0.0.1:8001/equity/health', timeout=4)
+      interval: 30s
+      timeout: 5s
+      start_period: 20s
+      retries: 3
+    restart: unless-stopped
+
+  india-web:
+    volumes:
+      # Same target as ./compose.yaml's mount: this replaces the active Caddyfile.
+      - ./Caddyfile.equity.staged:/etc/caddy/Caddyfile:ro

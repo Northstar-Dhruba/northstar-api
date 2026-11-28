@@ -1,0 +1,73 @@
+# >>> EI-7E D1-A STAGED EQUITY GATEWAY
+# STAGED AND INACTIVE. Activation is NOT AUTHORIZED by EI-7E D1-A.
+#
+# This file is the active ./Caddyfile plus the marked Equity blocks below,
+# byte for byte otherwise (tests/test_ei7e_d1a_india_equity_gateway.py). It is
+# read only when ./compose.equity.staged.yaml is explicitly selected, which
+# remounts it over /etc/caddy/Caddyfile in india-web; the default deployment
+# never reads it. See EQUITY-GATEWAY-ACTIVATION.md.
+# <<< EI-7E D1-A STAGED EQUITY GATEWAY
+{
+	admin off
+	auto_https off
+}
+
+# Plain HTTP inside the container, published on host loopback only and reached
+# through an SSH tunnel; the CME site keeps ports 80 and 443.
+:8080 {
+	encode zstd gzip
+
+	# There is no application authentication; this is the boundary.
+	basic_auth {
+		{$NORTHSTAR_BASIC_AUTH_USER} {$NORTHSTAR_BASIC_AUTH_HASH}
+	}
+
+	header {
+		X-Content-Type-Options nosniff
+		X-Frame-Options DENY
+		Referrer-Policy no-referrer
+		-Server
+	}
+
+	# Only the read-only Futures surface reaches the API, by exact path:
+	# /api/health -> /health, /api/futures/dashboard -> /futures/dashboard,
+	# /api/futures/analysis -> /futures/analysis. Every other API path or
+	# method -- any other /api/futures/* path and the legacy equity POST
+	# endpoints /analyze and /watchlist/refresh -- is answered here with 404.
+	handle_path /api/* {
+		@read {
+			method GET HEAD
+			path /health /futures/dashboard /futures/analysis
+		}
+		handle @read {
+			reverse_proxy india-api:8000
+		}
+# >>> EI-7E D1-A STAGED EQUITY GATEWAY
+		# Exactly the five Equity GET families (EI7-CF3-D; EI7E-D03), by one
+		# anchored pattern on the path after /api is stripped; no wildcard, no
+		# HEAD. Basic authentication above applies first; the credential is
+		# removed before the request reaches the loopback-only Equity process
+		# that shares this container's network namespace (G-1).
+		@equity_read {
+			method GET
+			path_regexp ^/equity/(?:health|sessions/NSE/[0-9]{4}-[0-9]{2}-[0-9]{2}/(?:recommendations|recorded-issuances)|recommendations/eiris1-sha256:[0-9a-f]{64}|research/[A-Za-z0-9_-]+/NSE/[A-Z0-9._&-]*[A-Z0-9_&-][A-Z0-9._&-]*/[0-9]{4}-[0-9]{2}-[0-9]{2})$
+		}
+		handle @equity_read {
+			reverse_proxy 127.0.0.1:8001 {
+				header_up -Authorization
+			}
+		}
+# <<< EI-7E D1-A STAGED EQUITY GATEWAY
+		handle {
+			respond 404
+		}
+	}
+
+	# Static dashboard. Nothing else is proxied, so an equity call made without
+	# the /api prefix only ever reaches the file server.
+	handle {
+		root * /srv
+		try_files {path} /index.html
+		file_server
+	}
+}
