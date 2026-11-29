@@ -361,7 +361,14 @@ def test_i01_no_existing_module_imports_the_equity_package() -> None:
     for path in sorted(_SRC.rglob("*.py")):
         if _EQUITY in path.parents:
             continue
-        assert not [m for m in _imports(path) if m.startswith("northstar_api.equity")], path
+        # The E1 package exactly: ``northstar_api.equity_operator`` (EI-7G G2) is a separate
+        # package, and it too must never import E1 (test_ei7g_operator_architecture, ar03).
+        imported = _imports(path)
+        assert not [
+            m
+            for m in imported
+            if m == "northstar_api.equity" or m.startswith("northstar_api.equity.")
+        ], path
 
 
 def test_i02_the_shared_application_serves_exactly_its_existing_routes() -> None:

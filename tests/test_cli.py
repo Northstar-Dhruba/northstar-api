@@ -261,6 +261,8 @@ def test_both_console_scripts_are_registered() -> None:
         "northstar": "northstar_api.cli:main",
         # EI-7E E1: the dedicated Equity read process, never the Futures application.
         "northstar-equity-api": "northstar_api.equity:main",
+        # EI-7G G2 (EI7-CF7-3): the synthetic journey operator, outside the E1 read package.
+        "northstar-equity-operator": "northstar_api.equity_operator:main",
     }
 
 
