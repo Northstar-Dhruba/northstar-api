@@ -40,6 +40,7 @@ reads the file through a ``mode=ro`` connection with ``query_only`` on.
 
 from __future__ import annotations
 
+import errno
 import os
 import sqlite3
 import stat
@@ -61,6 +62,7 @@ from northstar_infrastructure.persistence import (
 
 from northstar_api.equity_operator.world import WORLD
 
+_DENIED = frozenset({errno.EACCES, errno.EPERM, errno.EROFS})  # writes refused by the system
 FUTURES_DATABASE_VARIABLE = "NORTHSTAR_DATABASE"
 EQUITY_READ_DATABASE_VARIABLE = "NORTHSTAR_EQUITY_SQLITE_PATH"
 _SQLITE_HEADER = b"SQLite format 3\x00"
@@ -357,7 +359,9 @@ def establish_target(path: Path, environ: Mapping[str, str]) -> OperatorTarget:
                 TargetRefusal.CREATED_ELSEWHERE,
                 "another process created the database after it was checked; nothing was written.",
             ) from exc
-        except PermissionError as exc:
+        except OSError as exc:  # the actual operation decides, not os.access alone
+            if exc.errno not in _DENIED:
+                raise
             raise _refuse(
                 TargetRefusal.NOT_WRITABLE, "the database's directory is not writable."
             ) from exc
@@ -365,7 +369,12 @@ def establish_target(path: Path, environ: Mapping[str, str]) -> OperatorTarget:
         created = True
     elif not os.access(path, os.R_OK | os.W_OK):
         raise _refuse(TargetRefusal.NOT_WRITABLE, "the database is not readable and writable.")
-    guard = path.open("rb")
+    try:
+        guard = path.open("rb")
+    except OSError as exc:
+        if exc.errno not in _DENIED:
+            raise
+        raise _refuse(TargetRefusal.UNREADABLE, "the database cannot be opened.") from exc
     try:
         identity = _identity(path)
         held = os.fstat(guard.fileno())

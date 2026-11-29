@@ -9,6 +9,7 @@ they are skipped otherwise.
 
 from __future__ import annotations
 
+import errno
 import os
 import shutil
 import sqlite3
@@ -256,10 +257,60 @@ def test_ts19_an_unwritable_parent_directory_is_refused(tmp_path: Path) -> None:
         if os.access(locked, os.W_OK):
             pytest.skip("the directory stays writable for this user (for example, root)")
         run = build(locked / "j.sqlite3")
-        assert run.code in {3, 5} and run.out == ""
-        assert not (locked / "j.sqlite3").exists()
+        assert run.code == 3 and run.out == ""
+        assert "database refused (NOT_WRITABLE)" in run.err, run.err
+        assert "internal" not in run.err and "Traceback" not in run.err
+        assert list(locked.iterdir()) == []  # no database and no lock file
     finally:
         os.chmod(locked, stat.S_IRWXU)
+
+
+@pytest.mark.parametrize(
+    ("site", "number", "code", "shown"),
+    [
+        ("lock", errno.EACCES, 3, "database refused (NOT_WRITABLE)"),
+        ("lock", errno.EPERM, 3, "database refused (NOT_WRITABLE)"),
+        ("lock", errno.EROFS, 3, "database refused (NOT_WRITABLE)"),
+        ("create", errno.EACCES, 3, "database refused (NOT_WRITABLE)"),
+        ("create", errno.EROFS, 3, "database refused (NOT_WRITABLE)"),
+        ("guard", errno.EACCES, 3, "database refused (UNREADABLE)"),
+        ("lock", errno.ENOSPC, 1, "internal failure (OSError)"),  # not a denial: unexpected
+    ],
+)
+def test_ts23_a_denied_write_at_each_actual_boundary_is_a_target_refusal(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, site: str, number: int, code: int, shown: str
+) -> None:
+    """The operating system's own refusal, at the call that meets it (POSIX: TS19 on Linux)."""
+    database = tmp_path / "denied.sqlite3"
+    real_open, real_path_open = os.open, Path.open
+
+    def denied(path: object) -> OSError:
+        return OSError(number, os.strerror(number), str(path))
+
+    def fake_open(path: Any, flags: int, *args: Any, **kwargs: Any) -> int:
+        name = os.fspath(path)
+        if site == "lock" and name.endswith(LOCK_SUFFIX):
+            raise denied(path)
+        if site == "create" and name == str(database) and flags & os.O_EXCL:
+            raise denied(path)
+        return real_open(path, flags, *args, **kwargs)
+
+    def fake_path_open(self: Path, *args: Any, **kwargs: Any) -> Any:
+        if site == "guard" and self == database:
+            raise denied(self)
+        return real_path_open(self, *args, **kwargs)
+
+    monkeypatch.setattr(os, "open", fake_open)
+    monkeypatch.setattr(Path, "open", fake_path_open)
+    run = build(database)
+    monkeypatch.undo()
+    assert (run.code, run.out) == (code, "")
+    assert shown in run.err, run.err
+    assert "Traceback" not in run.err and len(run.err.strip().splitlines()) == 1
+    assert str(tmp_path) not in run.err  # no path is echoed
+    created = {"lock": [], "create": [f"denied.sqlite3{LOCK_SUFFIX}"]}.get(site)
+    if created is not None:
+        assert siblings(tmp_path) == created  # no database file; the lock only once taken
 
 
 # ---------------------------------------------------------------------------

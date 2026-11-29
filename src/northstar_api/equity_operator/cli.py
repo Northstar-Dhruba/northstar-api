@@ -29,7 +29,8 @@ Exit codes:
     0  SUCCESS        the journey is built (or was already built: nothing new)
     1  INTERNAL       unexpected failure
     2  INPUT          the arguments could not be parsed
-    3  TARGET         the database was refused before anything was written
+    3  TARGET         the database was refused before anything was written, including a
+                      directory or lock file that denies writes
     4  JOURNEY        a stage answered an outcome the journey does not accept, or an
                       accepted dependency was unavailable; earlier stages stay as
                       recorded and a later build continues from them
@@ -54,8 +55,13 @@ from northstar_api.equity_operator.journey import (
     JourneyStageError,
     SyntheticJourney,
 )
-from northstar_api.equity_operator.lock import OperatorDatabaseLock, OperatorLockHeldError
+from northstar_api.equity_operator.lock import (
+    OperatorDatabaseLock,
+    OperatorLockFileDeniedError,
+    OperatorLockHeldError,
+)
 from northstar_api.equity_operator.target import (
+    TargetRefusal,
     TargetRefusedError,
     establish_target,
     inspect_target,
@@ -140,6 +146,9 @@ def build(database_text: str, environ: Mapping[str, str], out: TextIO, err: Text
                 target.close()
     except TargetRefusedError as exc:
         err.write(f"{PROG}: database refused ({exc.refusal.value}): {exc}\n")
+        return ExitCode.TARGET
+    except OperatorLockFileDeniedError as exc:  # the first write beside the target is denied
+        err.write(f"{PROG}: database refused ({TargetRefusal.NOT_WRITABLE.value}): {exc}\n")
         return ExitCode.TARGET
     except OperatorLockHeldError as exc:
         err.write(f"{PROG}: {exc}\n")

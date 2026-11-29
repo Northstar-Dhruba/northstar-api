@@ -17,7 +17,12 @@ the Equity operator must never load:
   the only sidecar the operator creates;
 - acquisition never waits and is not re-entrant: a held lock raises
   OperatorLockHeldError and nothing is changed. There is no fallback to an
-  unlocked run.
+  unlocked run;
+- a lock file that cannot be created or opened because the directory or the
+  file denies it (EACCES, EPERM, EROFS) raises OperatorLockFileDeniedError:
+  the lock is the operator's first write beside the database, so this is the
+  target's directory refusing writes, and nothing was created. Any other
+  operating-system error propagates unchanged.
 """
 
 from __future__ import annotations
@@ -31,8 +36,28 @@ from typing import Any
 LOCK_SUFFIX = ".equity-operator.lock"
 
 
+_DENIED = frozenset({errno.EACCES, errno.EPERM, errno.EROFS})
+
+
 class OperatorLockHeldError(RuntimeError):
     """Another operator run holds this database's lock; nothing was changed."""
+
+
+class OperatorLockFileDeniedError(RuntimeError):
+    """The lock file beside the database cannot be created or opened: writes are denied there."""
+
+
+def _open_lock_file(path: Path) -> int:
+    """Open (creating if absent) the lock rendezvous file; a denied write is a refusal."""
+    try:
+        return os.open(path, os.O_RDWR | os.O_CREAT, 0o600)
+    except OSError as exc:
+        if exc.errno in _DENIED:
+            raise OperatorLockFileDeniedError(
+                "the operator lock cannot be created or opened beside the database: the "
+                "directory or the lock file denies writes; nothing was changed."
+            ) from exc
+        raise
 
 
 def operator_lock_path(database: Path) -> Path:
@@ -102,7 +127,7 @@ class OperatorDatabaseLock:
     def __enter__(self) -> OperatorDatabaseLock:
         if self._descriptor is not None:
             raise RuntimeError("OperatorDatabaseLock is not re-entrant; it is already held.")
-        descriptor = os.open(self._path, os.O_RDWR | os.O_CREAT, 0o600)
+        descriptor = _open_lock_file(self._path)
         try:
             acquired = self._backend.try_lock(descriptor)
         except BaseException:
