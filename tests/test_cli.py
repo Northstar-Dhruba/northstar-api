@@ -263,6 +263,8 @@ def test_both_console_scripts_are_registered() -> None:
         "northstar-equity-api": "northstar_api.equity:main",
         # EI-7G G2 (EI7-CF7-3): the synthetic journey operator, outside the E1 read package.
         "northstar-equity-operator": "northstar_api.equity_operator:main",
+        # EI7E-D05 D05-T1 (owner decision Z1): the read-only sealed database verifier.
+        "northstar-equity-db-verify": "northstar_api.equity_db_verify:main",
     }
 
 

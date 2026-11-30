@@ -182,6 +182,8 @@ def test_ar09_only_the_approved_console_script_is_added() -> None:
         "northstar": "northstar_api.cli:main",
         "northstar-equity-api": "northstar_api.equity:main",
         "northstar-equity-operator": "northstar_api.equity_operator:main",
+        # EI7E-D05 D05-T1 (owner decision Z1): the read-only verifier, not an operator command.
+        "northstar-equity-db-verify": "northstar_api.equity_db_verify:main",
     }
 
 

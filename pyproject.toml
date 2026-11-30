@@ -25,6 +25,7 @@ northstar-api = "northstar_api:main"
 northstar = "northstar_api.cli:main"
 northstar-equity-api = "northstar_api.equity:main"
 northstar-equity-operator = "northstar_api.equity_operator:main"
+northstar-equity-db-verify = "northstar_api.equity_db_verify:main"
 
 [build-system]
 requires = ["uv_build>=0.12.1,<0.13.0"]
